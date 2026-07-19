@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "setmy-info-demo-module-b"
+version = "1.0.0"
+description = "Module B workspace package - the typed (mypy strict) worked example, §9"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Imre Tabur", email = "imre.tabur@mail.ee" }]
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/demo_module_b"]
+
+[tool.server]
+port = 48011
+directory = "web"
+
+# Presence of this table, and only its presence, is what opts this module
+# into the typed/mypy-checked mode (Workspace.is_typed) - exactly mirroring
+# the JS side's src/index.ts-presence check for TypeScript opt-in (§9.1).
+[tool.mypy]
+python_version = "3.12"
+strict = true

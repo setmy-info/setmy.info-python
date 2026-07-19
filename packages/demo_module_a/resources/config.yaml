@@ -1,0 +1,4 @@
+module: setmy-info-demo-module-a
+environment: ${profile}
+apiBaseUrl: ${apiBaseUrl}
+logLevel: ${logLevel}

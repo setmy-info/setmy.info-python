@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "setmy-info-demo-module-d"
+version = "1.0.0"
+description = "Module D workspace package - depends on c"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Imre Tabur", email = "imre.tabur@mail.ee" }]
+requires-python = ">=3.12"
+dependencies = ["setmy-info-demo-module-c"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/demo_module_d"]
+
+[tool.server]
+port = 48031
+directory = "web"

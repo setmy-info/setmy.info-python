@@ -172,6 +172,14 @@ venv.bak/
 .dmypy.json
 dmypy.json
 
+# Lifecycle tool output (packaged tarballs, deploy descriptors, signatures, site reports) -
+# unanchored, unlike the mkdocs /site above: these are generated per-module
+# (packages/<name>/site/) as well as at the repo root.
+.artifacts/
+.deploy/
+.signatures/
+site/
+
 # Pyre type checker
 .pyre/
 

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "setmy-info-demo-module-c"
+version = "1.0.0"
+description = "Module C workspace package - depends on a and b, proves §9.4 typed/untyped coexistence"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Imre Tabur", email = "imre.tabur@mail.ee" }]
+requires-python = ">=3.12"
+dependencies = ["setmy-info-demo-module-a", "setmy-info-demo-module-b"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/demo_module_c"]
+
+[tool.server]
+port = 48021
+directory = "web"

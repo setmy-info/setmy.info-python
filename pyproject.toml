@@ -1,0 +1,39 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/dist", "**/site", "**/.venv", "**/*.egg-info"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]
+# S603 (subprocess call: check for execution of untrusted input) fires on
+# every subprocess.run() call site regardless of whether the arguments are
+# hardcoded literals or attacker-controlled - and every scripts/*.py file
+# in this repo IS an orchestration script whose whole job is to shell out
+# to venv binaries (pip, pytest, ruff, mypy, coverage, twine, ...) with
+# literal argument lists, never unsanitized input. Counted: 44 occurrences,
+# reviewed, all false positives - same reasoning and same "disable the
+# specific noisy rule, not the whole tool" choice (§12.2) as the JS side's
+# `detect-non-literal-fs-filename` (~80 occurrences there, also all
+# legitimate path.join() usage).
+ignore = ["S603"]
+# S101 (assert) is expected and fine in test files - pytest's whole
+# assertion mechanism is `assert`, this isn't the "assert used for
+# security control" case S101 exists to catch. S310 (audit URL open for
+# permitted schemes) fires on urllib.request.urlopen() in the e2e
+# "real running instance" tests (§7.5) - every URL there is a hardcoded
+# http://127.0.0.1:<port> literal against a server this same test suite
+# started, not attacker-controlled input.
+per-file-ignores = { "**/test/**" = ["S101", "S310"] }
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+
+[tool.coverage.run]
+branch = true
+
+[tool.coverage.report]
+show_missing = true

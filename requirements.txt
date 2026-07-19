@@ -1,0 +1,30 @@
+# Everything scripts/bootstrap.py installs into the project-local .venv, in
+# one `pip install -r requirements.txt` call - org standard for this repo
+# family (see python-commons/python-runner/python-start-project, which each
+# keep a single requirements.txt the same way). The `-e` entries below are
+# this repo's own workspace packages; pip resolves all of them together in
+# one pass regardless of listing order (verified: an intentionally
+# *reverse*-order listing - d, c, b, a - still installed and imported
+# correctly), so no hand-maintained topological ordering is needed here,
+# unlike the phase fan-out in run_workspaces.py which still needs one.
+#
+# Adding a new packages/<name> module requires adding its `-e` line here by
+# hand - a real, accepted trade-off of one flat file over a workspace-aware
+# tool (see report.md).
+-e ./packages/demo_module_a
+-e ./packages/demo_module_b
+-e ./packages/demo_module_c
+-e ./packages/demo_module_d
+
+# Shared dev/build tooling.
+PyYAML==6.0.3
+ruff==0.14.6
+mypy==1.19.0
+pytest==9.1.1
+coverage==7.11.3
+pip-audit==2.10.0
+build==1.3.0
+twine==6.2.0
+cyclonedx-bom==7.3.0
+pipdeptree==2.30.0
+pdoc==16.0.0
