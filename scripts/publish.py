@@ -32,7 +32,7 @@ import sys
 import time
 from pathlib import Path
 
-from workspace_utils import ROOT_DIR, get_workspace_info, venv_bin
+from workspace_utils import ROOT_DIR, find_dist_files, get_workspace_info, venv_bin
 
 
 def resolve_branch(workspace_path: Path) -> str:
@@ -65,6 +65,11 @@ def resolve_publish_version(branch_name: str, base_version: str) -> str | None:
     if branch_name.startswith("devel"):
         return f"{base_version}.dev{int(time.time())}"
 
+    # hotfix*: a candidate for master - PEP 440 has no npm-style dist-tags, so
+    # it takes the same rcN pre-release suffix a release branch does.
+    if branch_name.startswith("hotfix"):
+        return f"{base_version}rc{int(time.time())}"
+
     return None
 
 
@@ -80,19 +85,19 @@ def main() -> None:
         )
         return
 
-    # Only actual distribution files, not everything in the artifacts dir -
-    # install_local.py leaves an install-check-venv/ directory alongside the
-    # wheel/sdist here, and `twine check` errors out on a non-distribution
-    # path (verified: this failed for real before the glob was narrowed).
+    # Only the wheel + sdist of the module's *current* declared version -
+    # not everything in the artifacts dir (install_local.py leaves an
+    # install-check-venv/ directory alongside, and `twine check` errors out
+    # on a non-distribution path - verified, this failed for real before the
+    # glob was narrowed), and not a stale older-version file either.
     artifacts_dir = ROOT_DIR / ".artifacts" / workspace.dist_name
-    dists = (
-        sorted(artifacts_dir.glob("*.whl")) + sorted(artifacts_dir.glob("*.tar.gz"))
-        if artifacts_dir.exists()
-        else []
-    )
+    dists = find_dist_files(artifacts_dir, workspace.dist_name, workspace.version)
 
     if not dists:
-        sys.exit(f"No packaged artifacts to publish for {workspace.dist_name} (run package first)")
+        sys.exit(
+            f"No packaged artifacts for {workspace.dist_name}@{workspace.version} under "
+            f"{artifacts_dir} (run package first)"
+        )
 
     execute = os.environ.get("PUBLISH_EXECUTE") == "true"
     twine = str(venv_bin("twine"))

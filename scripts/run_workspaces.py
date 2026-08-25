@@ -55,6 +55,11 @@ PHASE_SCRIPTS = {
 
 REVERSE_LIFECYCLES = {"clean"}
 
+# Phases with a repo-root step that runs once, after the per-module
+# fan-out. Maven's `clean` removes everything generated, not just each
+# module's own output - see scripts/clean_root.py.
+ROOT_FOLLOW_UP_SCRIPTS = {"clean": "clean_root.py"}
+
 
 def main() -> None:
     if len(sys.argv) < 2:
@@ -71,17 +76,26 @@ def main() -> None:
     workspaces = sort_workspaces_topologically(get_workspaces())
     ordered = list(reversed(workspaces)) if phase in REVERSE_LIFECYCLES else workspaces
 
+    python = str(venv_bin("python"))
+
     if not ordered:
         print(f"No workspace packages found under {ROOT_DIR / 'packages'}.")
-        return
-
-    python = str(venv_bin("python"))
 
     for workspace in ordered:
         print(f"\n=== {workspace.dist_name}: {phase} ===", flush=True)
         subprocess.run(
             [python, str(script_path), *forward_args],
             cwd=workspace.path,
+            check=True,
+        )
+
+    root_script = ROOT_FOLLOW_UP_SCRIPTS.get(phase)
+
+    if root_script:
+        print(f"\n=== repository root: {phase} ===", flush=True)
+        subprocess.run(
+            [python, str(script_path.parent / root_script), *forward_args],
+            cwd=ROOT_DIR,
             check=True,
         )
 

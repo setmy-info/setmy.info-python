@@ -79,6 +79,26 @@ def _state_file(port: int) -> Path:
     return STATE_DIR / f"{port}.json"
 
 
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # Exists, just not ours to signal - still alive.
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _registered_pid(state_file: Path) -> int | None:
+    try:
+        return int(json.loads(state_file.read_text(encoding="utf-8"))["pid"])
+    except (ValueError, KeyError, TypeError, OSError):
+        return None
+
+
 def start_server(args: argparse.Namespace) -> None:
     server_config = _workspace_server_config()
     port = _resolve_port(args.port, server_config)
@@ -86,7 +106,17 @@ def start_server(args: argparse.Namespace) -> None:
     state_file = _state_file(port)
 
     if state_file.exists():
-        sys.exit(f"HTTP server for port {port} is already registered.")
+        # A registration whose pid is no longer running is stale (a
+        # Ctrl-C between pre- and post-integration-test, a crashed test
+        # run) - replace it rather than staying wedged until someone
+        # deletes the file by hand. A live pid still fails, as before.
+        pid = _registered_pid(state_file)
+
+        if pid is not None and _pid_alive(pid):
+            sys.exit(f"HTTP server for port {port} is already registered (pid {pid} is alive).")
+
+        print(f"Removing stale HTTP server registration for port {port} (pid {pid} is not running)")
+        state_file.unlink(missing_ok=True)
 
     process = subprocess.Popen(
         [
@@ -126,7 +156,7 @@ def stop_server(args: argparse.Namespace) -> None:
 
     try:
         os.kill(state["pid"], signal.SIGTERM)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
 
     state_file.unlink(missing_ok=True)

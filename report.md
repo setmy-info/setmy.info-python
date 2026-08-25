@@ -228,3 +228,110 @@ at the root). `requirements-dev.txt` (shared tooling only) plus a hand-rolled to
     Trade-off worth recording: a new `packages/<name>` module now needs its `-e` line added to
     `requirements.txt` by hand - a real cost of one flat file over a workspace-aware tool, accepted
     because it matches how every other repo in this family already works.
+
+## Round 3: Clean completeness / dirty-state safety, artifact selection, security gate policy
+
+Date: 2026-08-25
+
+Ports of `setmy.info-js/report.md` Round 10, items 45 and 46, to this repo. Item 44 there
+(`build` deleting `dist/resources/`) does not apply: `scripts/build.py` never removes `dist/`.
+
+35. **Clean did not clean everything, so a dirty tree could wedge the next run** (JS item 46).
+    Per-module `clean.py` only ever removed the module's own `dist/`/`build/`/caches; nothing
+    removed the root `.artifacts/`, `.deploy/`, `.signatures/`, `site/`, or a module's `site/`,
+    and nothing stopped a test HTTP server left behind by a Ctrl-C between
+    `pre-integration-test` and `post-integration-test` - its registration in
+    `.artifacts/http-servers/<port>.json` then made the next `pre-integration-test` fail with
+    "already registered" until deleted by hand. Maven's `clean` removes `target/`, and §2 row 2
+    says Clean "MUST be safe to run from a dirty state". Fixed, all behind the one command
+    everyone already runs (`run_workspaces.py clean` - README Lifecycle, `ci-local/lib.sh`
+    `stage_preparation`, `Jenkinsfile` Preparation):
+    - new `scripts/clean_root.py`, run by `run_workspaces.py` after the per-module fan-out (new
+      `ROOT_FOLLOW_UP_SCRIPTS` table): SIGTERMs every pid registered under
+      `.artifacts/http-servers/` (dead pid / unreadable file ignored, registration removed either
+      way), *then* removes root `.artifacts/`, `.deploy/`, `.signatures/`, `site/`. Order matters -
+      the registrations live inside `.artifacts/`.
+    - `scripts/clean.py` `TARGET_DIRS` gains `site` (per-module report site).
+    - `scripts/http_server.py start`: a state file whose pid no longer answers `os.kill(pid, 0)`
+      is stale - removed and replaced, with a message. A live pid still fails, now naming the pid.
+    - `scripts/package.py` empties its own `.artifacts/<dist>/` before `python -m build`, so a
+      stale older-version wheel/sdist (or a previous `install-local` throwaway venv) can never
+      accumulate next to the fresh one.
+    - `scripts/install_local.py` and `scripts/publish.py` select the wheel/sdist whose filename
+      matches the module's *current* `pyproject.toml` version via new
+      `workspace_utils.find_dist_files()` (name normalized per PEP 427/625), instead of
+      `sorted(glob)[-1]` (lexicographic - picks `1.9.0` over `1.10.0`) or "every dist file in the
+      directory". `install_local.py` does the same for each transitive local dependency's wheel,
+      using *that* module's declared version. No artifact for the current version is now a hard
+      `sys.exit` with the name+version+directory in the message, in both scripts (install-local
+      used to silently `return`).
+    - Tooling tests added: `test_find_dist_files_selects_current_version_not_lexicographic_max`
+      (unit; `1.9.0` vs `1.10.0` present, `1.10.0` chosen, sdist included, non-dist entries and
+      unknown versions excluded), `test_start_replaces_stale_registration` and
+      `test_start_still_fails_on_live_registration` (integration, real subprocesses).
+36. **Security gate policy made explicit** (JS item 45). `pip-audit` has no severity-threshold
+    flag, so unlike Maven `dependency-check`'s `failBuildOnCVSS` or the JS sibling's
+    `npm audit --audit-level=high`, `security.py` gates on ANY finding. Recorded as deliberate
+    policy in README (new "Security gate policy" section) and `security.py`'s docstring, with
+    `--ignore-vuln <ID>` named as the per-finding escape hatch. Gate behaviour itself unchanged.
+37. **`bootstrap.py` docstring claimed it recreates `.venv` from scratch every time**; the code
+    reuses an existing one (`Reusing existing venv`). Docstring corrected to match the code
+    (`rm -rf .venv` first for a genuinely from-scratch install).
+
+Verified by running (fresh `python3 -m venv .venv` + `pip install -r requirements.txt`, Python
+3.14.7): `run_workspaces.py clean` (root step prints the four removals), `resources --profile ci`,
+`build`, `tooling_test.py` (12 passed, incl. the 3 new), `test`, `pre-integration-test` /
+`integration-test` / `post-integration-test`, `package`, `install-local` (all four modules,
+`c` and `d` resolving their local wheels), then `clean` again - `.artifacts/`, `.deploy/`,
+`.signatures/`, `site/`, `packages/*/site/` all gone and no `http_server.py serve` process left.
+Also by hand: planted a fake `setmy_info_demo_module_a-0.9.0-py3-none-any.whl` and re-ran
+`package.py` for `a` - only `1.0.0` files remain; started a server, killed it, overwrote the state
+file with pid 999999, `start` again succeeded ("Removing stale HTTP server registration"), a third
+`start` against the now-live pid failed with "already registered (pid N is alive)", and
+`run_workspaces.py clean` stopped that live server ("Stopped HTTP server pid N") and removed
+`.artifacts/`. `ruff format --check .` and `ruff check .` both clean.
+
+Not verified / found on the way, not fixed here:
+
+- **`publish` dry-run (`twine check`) fails on the unmodified tree too**, independent of this
+  round: hatchling is unpinned in every module's `[build-system] requires`, resolves to 1.32.0
+  today, and writes `Metadata-Version: 2.5`, which `twine==6.2.0` rejects
+  ("'2.5' is not a valid metadata version"). Reproduced with `git stash` on the pristine tree.
+  Nothing in this round touches metadata; the version-matched `find_dist_files` selection itself
+  works (twine was handed exactly the two `1.0.0` files). Fix options: bump `twine` in
+  `requirements.txt` to a release that accepts 2.5, or pin `hatchling` in the four
+  `pyproject.toml` files - a decision, not made here. Same open-item class as report item 1
+  (unpinned/moving tool versions).
+- **Root `site/index.html` is tracked in git despite `.gitignore`'s `site/`** (added before the
+  ignore rule). Clean now removes root `site/` as specified, so after a clean `git status` shows
+  `D site/index.html` until `aggregate_site.py` regenerates it; restored with `git checkout` after
+  this verification. Recommended: `git rm --cached site/index.html` so generated output isn't
+  tracked. Not done here (would be a commit-worthy change; nothing committed this round).
+- `e2e`, `coverage`, `security`, `verify`, `sbom`, `sign`, `site`, `deploy` phases and the
+  `ci-local/*.sh` cases were not re-run this round (untouched by these changes, except that
+  `ci-local` runs would now stop at Publish on the twine issue above).
+
+### Round 3 follow-ups (same day)
+
+38. **`publish` dry-run fixed.** Root cause: `[build-system] requires = ["hatchling"]` was unpinned, so
+    `python -m build` resolved hatchling 1.32.0, which writes `Metadata-Version: 2.5`; `twine==6.2.0` rejects that.
+    Fixed both halves: `twine` bumped to `7.0.0` in `requirements.txt` (accepts 2.5), and hatchling pinned to
+    `hatchling==1.32.0` in all four `packages/*/pyproject.toml` — Maven pins plugin versions for exactly this
+    reason (a build backend that floats is a build that changes under you). Verified: `package` → `publish` dry-run
+    `twine check` PASSED for all four modules, then a full `./ci-local/run.sh develop` EXIT 0 (the sentence above
+    about `ci-local` stopping at Publish no longer applies).
+39. **`site/index.html` untracked** (`git rm --cached site/index.html`; it was committed before `site/` entered
+    `.gitignore`), so the root Clean no longer shows a spurious `D`. Shows as a staged deletion until committed.
+
+### Hotfix branch support (same day)
+
+See `setmy.info-js/report.md` Round 12 for the shared decision and change list. Here: `Jenkinsfile` 1.1.0 (Publish/Hotfix candidate stage, `HOTFIX_TO_*` flags, dead `MASTER_TO_PRELIVE` removed), `ci-local/hotfix-branch.sh` + `run.sh` dispatch, publish resolver accepts `hotfix*`, README. Verified: `./ci-local/run.sh hotfix-1.0.1` EXIT 0.
+
+
+### `ci-local/` removed (same day)
+
+The POSIX-`sh` CI emulation scripts were deleted; see `setmy.info-js/report.md` Round 13 for the decision. They were a
+second hand-maintained copy of the `Jenkinsfile`'s stage order and branch gating (proven by the `hotfix*` addition
+having to be written twice), and are to be replaced by a shared Groovy runner that reads the real `Jenkinsfile`.
+`Jenkinsfile` is unchanged and remains the only CI definition. README, code comments and (JS side)
+`requirements-rules.md` §3.11 re-synced; format/lint checks clean.

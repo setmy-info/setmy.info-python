@@ -3,9 +3,10 @@
 
 Maven `mvn dependency:go-offline` / npm `npm ci` equivalent. Since this
 repo uses plain venv + pip (project decision, not uv/poetry - no native
-Python workspace manifest), "reproducible" here means: recreate
-``.venv`` from scratch every time rather than reuse a possibly-stale
-one, then a single ``pip install -r requirements.txt`` - org standard
+Python workspace manifest), "reproducible" here means: create ``.venv``
+if it doesn't exist yet (an existing one is reused, not recreated -
+``rm -rf .venv`` first for a truly from-scratch install), then a single
+``pip install -r requirements.txt`` against pinned versions - org standard
 for this repo family (every sibling repo, e.g. python-runner, keeps one
 requirements.txt the same way). That file lists this repo's own
 ``packages/*`` members as ``-e`` entries alongside the pinned dev

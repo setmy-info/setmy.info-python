@@ -5,6 +5,7 @@ response (§7.7)."""
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
@@ -45,3 +46,54 @@ def test_start_serve_stop(tmp_path):
             cwd=SCRIPTS_DIR.parent,
             check=True,
         )
+
+
+def test_start_replaces_stale_registration(tmp_path):
+    """A state file whose pid is dead (a Ctrl-C between pre- and
+    post-integration-test) must be treated as stale and replaced, not
+    fail with "already registered" (report.md Round 3)."""
+    (tmp_path / "index.html").write_text("<h1>stale</h1>", encoding="utf-8")
+    port = "45932"
+    root = SCRIPTS_DIR.parent
+    state_file = root / ".artifacts" / "http-servers" / f"{port}.json"
+
+    # A pid that is guaranteed dead: a process we spawned and already reaped.
+    dead_pid = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead_pid.wait()
+
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    state_file.write_text(
+        json.dumps({"pid": dead_pid.pid, "port": int(port), "directory": str(tmp_path)}),
+        encoding="utf-8",
+    )
+
+    start = subprocess.run(
+        [sys.executable, str(HTTP_SERVER), "start", "--port", port, "--directory", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        cwd=root,
+    )
+
+    try:
+        assert start.returncode == 0, start.stderr
+        assert "stale" in start.stdout
+        assert json.loads(state_file.read_text(encoding="utf-8"))["pid"] != dead_pid.pid
+    finally:
+        subprocess.run([sys.executable, str(HTTP_SERVER), "stop", "--port", port], cwd=root)
+
+
+def test_start_still_fails_on_live_registration(tmp_path):
+    (tmp_path / "index.html").write_text("<h1>live</h1>", encoding="utf-8")
+    port = "45933"
+    root = SCRIPTS_DIR.parent
+    cmd = [sys.executable, str(HTTP_SERVER), "start", "--port", port, "--directory", str(tmp_path)]
+
+    first = subprocess.run(cmd, capture_output=True, text=True, cwd=root)
+    assert first.returncode == 0, first.stderr
+
+    try:
+        second = subprocess.run(cmd, capture_output=True, text=True, cwd=root)
+        assert second.returncode != 0
+        assert "already registered" in second.stderr
+    finally:
+        subprocess.run([sys.executable, str(HTTP_SERVER), "stop", "--port", port], cwd=root)

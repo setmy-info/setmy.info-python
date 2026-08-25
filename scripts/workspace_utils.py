@@ -25,7 +25,7 @@ VENV_DIR = ROOT_DIR / ".venv"
 def venv_bin(name: str) -> Path:
     """Path to an executable inside the project-local .venv - explicit,
     not relying on the caller having `source .venv/bin/activate`d, since
-    CI/ci-local invocations can't assume an activated shell. Mirrors the
+    CI invocations can't assume an activated shell. Mirrors the
     JS side's resolveLocalBin()/npmCommand platform-suffix handling."""
     import sys
 
@@ -151,3 +151,29 @@ def remove_directory(path: Path) -> None:
     import shutil
 
     shutil.rmtree(path, ignore_errors=True)
+
+
+def normalized_dist_filename_prefix(dist_name: str) -> str:
+    """The distribution-name component of a wheel/sdist filename, as the
+    build backend writes it (PEP 427 / PEP 625): runs of ``-``, ``_``,
+    ``.`` collapse to a single ``_``, lower-cased."""
+    return re.sub(r"[-_.]+", "_", dist_name).lower()
+
+
+def find_dist_files(artifacts_dir: Path, dist_name: str, version: str) -> list[Path]:
+    """Every wheel and sdist in ``artifacts_dir`` built from exactly this
+    ``dist_name``@``version`` - wheels first, then sdists.
+
+    Selecting by the module's *current* declared version, not by
+    ``sorted(glob)[-1]``: a lexicographic sort picks ``1.9.0`` over
+    ``1.10.0``, and an un-narrowed glob ships every stale older-version
+    artifact that ever accumulated in the directory. Returns an empty
+    list when nothing matches (caller decides whether that is fatal).
+    """
+    if not artifacts_dir.is_dir():
+        return []
+
+    prefix = normalized_dist_filename_prefix(dist_name)
+    wheels = sorted(artifacts_dir.glob(f"{prefix}-{version}-*.whl"))
+    sdists = sorted(artifacts_dir.glob(f"{prefix}-{version}.tar.gz"))
+    return wheels + sdists

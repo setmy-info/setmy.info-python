@@ -7,7 +7,7 @@ in-memory Workspace objects built here. Mirrors the JS side's
 from __future__ import annotations
 
 import pytest
-from workspace_utils import Workspace, sort_workspaces_topologically
+from workspace_utils import Workspace, find_dist_files, sort_workspaces_topologically
 
 
 def make_workspace(name: str, deps: list[str]) -> Workspace:
@@ -54,3 +54,21 @@ def test_circular_dependency_raises():
 
     with pytest.raises(RuntimeError, match="Circular"):
         sort_workspaces_topologically([a, b])
+
+
+def test_find_dist_files_selects_current_version_not_lexicographic_max(tmp_path):
+    # sorted(glob)[-1] would pick 1.9.0 over 1.10.0; the current declared
+    # version must win, and stale versions must never be returned.
+    for version in ("1.9.0", "1.10.0"):
+        (tmp_path / f"setmy_info_demo_module_a-{version}-py3-none-any.whl").write_bytes(b"")
+        (tmp_path / f"setmy_info_demo_module_a-{version}.tar.gz").write_bytes(b"")
+    (tmp_path / "install-check-venv").mkdir()
+
+    found = find_dist_files(tmp_path, "setmy-info-demo-module-a", "1.10.0")
+
+    assert [f.name for f in found] == [
+        "setmy_info_demo_module_a-1.10.0-py3-none-any.whl",
+        "setmy_info_demo_module_a-1.10.0.tar.gz",
+    ]
+    assert find_dist_files(tmp_path, "setmy-info-demo-module-a", "2.0.0") == []
+    assert find_dist_files(tmp_path / "missing", "setmy-info-demo-module-a", "1.10.0") == []

@@ -5,7 +5,7 @@ that imports and calls a function directly, in-process, is a unit test
 regardless of it "testing a build tool"; a test that spawns a real
 subprocess and observes external side effects (a real server listening,
 a real HTTP response) is an integration test, full stop. Kept as its
-own explicit lifecycle step (called from the Jenkinsfile/ci-local
+own explicit lifecycle step (called from the Jenkinsfile
 directly, once, before the per-package fan-out) rather than silently
 prefixed into unit_test.py/integration_test.py the way the JS side
 prefixes `tools/test/unit/*.test.js` into its root `npm test` - Python

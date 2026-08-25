@@ -22,6 +22,13 @@ packages ``--skip-editable`` just told it to skip on purpose, making the
 two flags mutually defeating together (also verified by actually running
 both combined and watching it fail on the skip itself, not assumed). A
 real vulnerability finding already exits non-zero without ``--strict``.
+
+Gate policy (explicit, README "Security gate policy"): this gates on ANY
+finding. pip-audit has no severity-threshold flag - unlike Maven
+dependency-check's ``failBuildOnCVSS`` or the JS sibling's
+``npm audit --audit-level=high`` - so the only knob is per-finding:
+``--ignore-vuln <ID>`` for an assessed-and-accepted advisory, added here
+with a comment recording why.
 """
 
 import subprocess

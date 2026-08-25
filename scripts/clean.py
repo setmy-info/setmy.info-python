@@ -1,7 +1,12 @@
 #!/usr/bin/env python
 """Clean phase (§2 row 2, "gate"): remove all generated output. Safe to
 run from a dirty state. Mirrors ``tools/clean.js``'s target list,
-adapted to what Python's own tools actually generate."""
+adapted to what Python's own tools actually generate.
+
+This is the per-module half only. The repo-root generated output
+(``.artifacts/`` incl. registered test HTTP servers, ``.deploy/``,
+``.signatures/``, root ``site/``) is removed by ``scripts/clean_root.py``,
+which ``run_workspaces.py clean`` runs after this fan-out."""
 
 from __future__ import annotations
 
@@ -19,6 +24,7 @@ TARGET_DIRS = [
     ".ruff_cache",
     ".cache",
     ".tmp",
+    "site",
 ]
 
 

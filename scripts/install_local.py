@@ -28,6 +28,12 @@ Workspace.local_dependencies graph bootstrap.py's topo-sort walks) into
 the same throwaway venv, in one `pip install` call alongside this
 module's own wheel - pip resolves each from the other local files given
 directly, no index lookup needed for any of them.
+
+Every wheel - this module's and each local dependency's - is selected by
+the *current* version declared in that module's own pyproject.toml, not
+by "newest-looking filename": ``sorted(glob)[-1]`` is lexicographic and
+picks ``1.9.0`` over ``1.10.0``. Missing a wheel for the current version
+is a hard failure with a clear message, not a silent fallback.
 """
 
 from __future__ import annotations
@@ -36,7 +42,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from workspace_utils import ROOT_DIR, get_workspaces, remove_directory
+from workspace_utils import ROOT_DIR, find_dist_files, get_workspaces, remove_directory
 
 
 def transitive_local_wheels(
@@ -54,9 +60,17 @@ def transitive_local_wheels(
         for dependency in workspace.local_dependencies:
             visit(dependency)
 
-        wheels = sorted((artifacts_dir / name).glob("*.whl"))
-        if wheels:
-            ordered_wheels.append(wheels[-1])
+        wheels = [
+            d
+            for d in find_dist_files(artifacts_dir / name, name, workspace.version)
+            if d.suffix == ".whl"
+        ]
+        if not wheels:
+            sys.exit(
+                f"No packaged wheel for {name}@{workspace.version} under "
+                f"{artifacts_dir / name} (run package first)"
+            )
+        ordered_wheels.append(wheels[0])
 
     visit(dist_name)
     return ordered_wheels
@@ -70,11 +84,17 @@ def main() -> None:
 
     artifacts_root = ROOT_DIR / ".artifacts"
     own_artifacts_dir = artifacts_root / workspace.dist_name
-    own_wheels = sorted(own_artifacts_dir.glob("*.whl")) if own_artifacts_dir.exists() else []
+    own_wheels = [
+        d
+        for d in find_dist_files(own_artifacts_dir, workspace.dist_name, workspace.version)
+        if d.suffix == ".whl"
+    ]
 
     if not own_wheels:
-        print(f"No packaged wheel to install for {workspace.dist_name} (run package first)")
-        return
+        sys.exit(
+            f"No packaged wheel for {workspace.dist_name}@{workspace.version} under "
+            f"{own_artifacts_dir} (run package first)"
+        )
 
     wheels_to_install = transitive_local_wheels(
         workspace.dist_name, workspaces_by_name, artifacts_root
@@ -96,7 +116,7 @@ def main() -> None:
     subprocess.run([python, "-c", f"import {workspace.import_name}"], check=True)
 
     print(
-        f"Installed {own_wheels[-1].name} (+ {len(wheels_to_install) - 1} local dependency "
+        f"Installed {own_wheels[0].name} (+ {len(wheels_to_install) - 1} local dependency "
         "wheel(s)) into a throwaway venv and confirmed it imports cleanly"
     )
 

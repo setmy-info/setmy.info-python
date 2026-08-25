@@ -43,7 +43,7 @@ own reference table names, not a newer workspace-aware tool. Concretely:
   one pass, so the listing order doesn't need to be topological (verified against a deliberately
   reverse-ordered list) - unlike `scripts/run_workspaces.py`'s phase fan-out below, which still
   needs `scripts/workspace_utils.py`'s topo-sort for build/test/etc. order.
-- Every `scripts/*.py` invocation in CI (`Jenkinsfile`, `ci-local/`) addresses `.venv/bin/python`
+- Every `scripts/*.py` invocation in CI (`Jenkinsfile`) addresses `.venv/bin/python`
   explicitly, never bare `python` - a non-interactive shell has no reason to have this repo's venv
   "activated".
 - `scripts/run_workspaces.py <phase>` fans a phase out across `packages/*` in topological order
@@ -56,7 +56,7 @@ the system `python3` first, everything after that uses `.venv/bin/python` explic
 
 ```sh
 python3 scripts/bootstrap.py                                     # venv create + pip install
-.venv/bin/python scripts/run_workspaces.py clean
+.venv/bin/python scripts/run_workspaces.py clean                  # per-module + root (see below)
 .venv/bin/python scripts/run_workspaces.py validate               # + mypy --strict for module b
 .venv/bin/python scripts/format_check.py                          # or: format.py to auto-fix
 .venv/bin/python scripts/lint.py
@@ -87,43 +87,50 @@ This whole sequence has been run clean, end to end, on this machine (Linux, Pyth
 the full mixed typed/untyped module graph, including the real HTTP e2e requests. See `report.md`
 for the bugs that surfaced while verifying it and how they were fixed.
 
+`run_workspaces.py clean` is the whole Clean phase, the way Maven's `clean` removes all of
+`target/`: after the per-module fan-out (each module's `dist/`, `build/`, caches, `site/`) it runs
+`scripts/clean_root.py`, which stops every test HTTP server still registered in
+`.artifacts/http-servers/*.json` (a Ctrl-C between `pre-integration-test` and
+`post-integration-test` leaves one behind; a dead pid is simply ignored) and removes the root
+`.artifacts/`, `.deploy/`, `.signatures/`, and `site/`. So a fresh run from a dirty state always
+works (§2 row 2), and `http_server.py start` additionally treats a registration whose pid is no
+longer alive as stale and replaces it instead of failing "already registered".
+
+### Security gate policy
+
+`security.py` **gates on ANY finding**: `pip-audit` has no severity-threshold flag, unlike Maven
+`dependency-check`'s `failBuildOnCVSS`, while the JS sibling gates at `npm audit
+--audit-level=high`. This is a deliberate, explicit policy, not an omission - a stricter gate
+than the sibling's because the tool offers no middle ground. The escape hatch for a finding that
+has been assessed and accepted is `--ignore-vuln <ID>` (e.g. `--ignore-vuln PYSEC-2026-1845`),
+added to the `pip-audit` calls in `security.py` with a comment recording why; the full
+un-thresholded report is still written to `.artifacts/security-report.json` for the site.
+
 `Jenkinsfile` runs this same sequence in CI, migrated from the org's `jenkinsfile-starter`
 template - same stage skeleton as `setmy.info-js`'s own `Jenkinsfile` (Inspection → Preparation →
 Build → E2E → Quality/reporting → System/Acceptance → Package → Publish → Deploy → Tag), same
 branch-gated Publish/Deploy pattern (`master` / `devel*` / `release*`, with per-environment
 `*_TO_*` deploy flags). No GitHub Actions workflow this time - `setmy.info-js`'s `ci.yml` was
-deleted after repeated DAG-scheduling bugs (see that repo's `report.md`); `Jenkinsfile` and
-`ci-local/` are the working CI here.
+deleted after repeated DAG-scheduling bugs (see that repo's `report.md`); `Jenkinsfile` is the working CI here.
 
-### Emulating CI locally, without Jenkins
+### Emulating CI locally, without Jenkins — planned, not present
 
-`ci-local/` runs the exact same commands the `Jenkinsfile` runs, in the same order, as plain POSIX
-`sh` scripts - same shape as `setmy.info-js`'s `ci-local/`:
-
-```sh
-ci-local/run.sh                    # picks the case from the current git branch
-ci-local/run.sh some-branch-name   # or pass a branch name explicitly
-
-ci-local/feature-branch.sh   # Inspection..Package only, nothing branch-gated
-ci-local/devel-branch.sh     # + Publish/Snapshot, Deploy/dev, Deploy/test
-ci-local/release-branch.sh   # + Deploy/dev, Deploy/test, Deploy/prelive (no Publish - see below)
-ci-local/master-branch.sh    # + Publish/Release, Deploy/live, Tag
-```
-
-All four cases have been run against this repo and pass clean. `release-branch.sh` faithfully
-reproduces the same real quirk `setmy.info-js`'s equivalent has: a `release*` branch name doesn't
-match either Publish `when` condition (`Release` needs `branch 'master'` exactly, `Snapshot` needs
-`startsWith('devel')`), so real Jenkins runs no Publish stage at all on a release branch, and
-neither does this script.
+The POSIX-`sh` `ci-local/` emulation scripts were **removed** (2026-08-25). They duplicated the `Jenkinsfile`'s stage
+order and branch gating in a second language, which is exactly the drift risk §3.11 warns about — every hotfix-branch
+or phase change had to be made twice, in three repos (this repo's copy included). The replacement, planned but not built yet, is a **small Groovy
+runner shared by all three repos** that reads the real `Jenkinsfile` (the org `jenkinsfile-starter` shape plus these
+three implementations of it) and executes its `stages`/`steps`/`when` closures locally, so there is one source of
+truth instead of a copy. Until it exists, `Jenkinsfile` is the CI definition and there is no local emulation — run the
+individual lifecycle commands from the "Lifecycle" section above by hand.
 
 ## Publish / Deploy (prepared, not wired to a real target yet)
 
 `scripts/publish.py` resolves a PEP 440 version suffix from the current branch (`master` → the
-plain declared version, `release*` → `rcN`, `devel*` → `.devN`, N a UTC timestamp - PyPI has no
+plain declared version, `release*` → `rcN`, `hotfix*` → `rcN` (a candidate for master, same suffix), `devel*` → `.devN`, N a UTC timestamp - PyPI has no
 npm-style dist-tags, this is the standard equivalent) and defaults to `twine check` (validates the
 built dist without uploading - twine has no native `--dry-run` flag, verified rather than assumed)
 unless `PUBLISH_EXECUTE=true` is set, in which case it calls `twine upload` for real. Nothing in
-`Jenkinsfile`/`ci-local/` sets that flag.
+`Jenkinsfile` sets that flag.
 
 `scripts/deploy.py` requires `DEPLOY_TARGET` to be one of `dev`/`test`/`prelive`/`live` and writes
 a `.deploy/<dist-name>/<target>/deploy.json` descriptor with `status: "prepared-not-executed"` -
@@ -172,6 +179,12 @@ a subprocess and makes a real request against it. Run via `scripts/tooling_test.
 
 `scripts/aggregate_site.py` builds the root `site/index.html` linking every module's own site.
 
+### Pinned build backend
+
+`packages/*/pyproject.toml` pin `hatchling==<version>` exactly (not a floating `"hatchling"`), the same way a Maven POM
+pins plugin versions: an unpinned backend once drifted to a release emitting `Metadata-Version 2.5` that the pinned
+`twine` refused, breaking Publish with no change in this repo. Bump `hatchling` and `twine` together, deliberately.
+
 ## Known deliberate differences from `setmy.info-js` / Maven
 
 Not everything maps 1:1, same "soft rule" territory as the npm side:
@@ -194,3 +207,13 @@ Not everything maps 1:1, same "soft rule" territory as the npm side:
   npm side, no reason to over-deliver here relative to the reference implementation.
 - **Publish/Deploy** stay in "prepared, not executed" mode until real registry credentials/target
   infrastructure exist - required by the spec itself (§10), not a gap.
+
+### Hotfix branches (`hotfix*`)
+
+Since `jenkinsfile-starter` 1.1.0 (ported here as Jenkinsfile 1.1.0; see `setmy.info-js/requirements-rules.md` §3.1), a `hotfix*` branch — branched from `master`,
+one fix, quick review — is a first-class branch case. "Quick" is the human review, never the pipeline: a hotfix runs
+the exact same Inspection → Package path as every branch (all test tiers, quality, packaging), then publishes a
+**hotfix candidate** on its own channel so the exact build under review can be installed, and deploys to `test` and
+`prelive` (`HOTFIX_TO_TEST`/`HOTFIX_TO_PRELIVE`; `HOTFIX_TO_DEV` is `SKIP` by default). It never deploys `live` and
+never tags — merging it to `master` is what does that, through the normal master build. The unused `MASTER_TO_PRELIVE` flag (declared since the starter, read by no stage) was removed in
+the same pass.
