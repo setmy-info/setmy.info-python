@@ -20,3 +20,5 @@ reports/
 .idea/
 *.iml
 .vscode/
+
+.ai/

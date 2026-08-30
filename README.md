@@ -136,9 +136,9 @@ python scripts/post_e2e_test.py                                       # post ste
 
 `scripts/pre_integration_test.py` / `pre_e2e_test.py` and their `post_*` counterparts are the
 places to add whatever a tier needs before and after it; today they call `scripts/servers.py`'s
-`start_all()` / `stop_all()`, which reads each module's port the way the module itself does (`<module>.config()`),
-stops whatever an aborted run left behind, starts each instance (pid and log under
-`build/servers/`) and waits until every port answers. What the e2e tier exercises is therefore the
+`start_all()` / `stop_all()`, which reads each module's port the way the module itself does
+(`<module>.config()`), stops whatever an aborted run left behind, starts each instance (pid and
+log under `build/servers/`) and waits until every port answers. What the e2e tier exercises is therefore the
 running program - what gets deployed - not code hosted inside the test runner. `SMI_PROFILES=ci`
 in the environment makes both the instances and the tests use the `ci` profile, which is what CI
 does.
