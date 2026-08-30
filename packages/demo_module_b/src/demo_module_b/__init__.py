@@ -1,28 +1,38 @@
-"""Module B - the typed worked example (§9): full type hints, checked by
-mypy --strict during Validate (§2 row 3) because this module has its own
-[tool.mypy] table in pyproject.toml. Downstream modules (c, d - plain,
-untyped) consume it exactly like any other module (§9.3): they never
-need to know or care it was written with static types."""
+"""Module B - base module of the dependency demo, no local dependencies.
+
+Configuration comes from the bundled ``resources/application*.yaml`` through
+`smi_commons` - profile, environment and CLI overrides included; see `config`."""
 
 from __future__ import annotations
 
-from typing import TypedDict
+import logging
+from pathlib import Path
 
+from smi_commons import Application
 
-class DescriptorB(TypedDict):
-    module: str
-    message: str
+RESOURCES_DIR = Path(__file__).parent / "resources"
+
+logger = logging.getLogger(__name__)
 
 
 def create_message_from_b() -> str:
+    """The greeting message published by module b."""
     return "message from module-b"
 
 
 def foo() -> str:
-    message: str = "foo() from module-b"
-    print(message)
+    """Logs and returns module b's foo message."""
+    message = "foo() from module-b"
+    logger.info(message)
     return message
 
 
-def create_descriptor_from_b() -> DescriptorB:
+def create_descriptor_from_b() -> dict[str, str]:
+    """A descriptor identifying module b and its message."""
     return {"module": "b", "message": create_message_from_b()}
+
+
+def config(argv: list[str] | None = None) -> Application:
+    """The module's configuration: bundled ``resources/`` first, then the ``SMI_*``
+    environment and the ``--smi-*`` options in ``argv`` (none by default)."""
+    return Application([] if argv is None else argv, config_paths=[RESOURCES_DIR])

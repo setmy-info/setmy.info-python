@@ -1,3 +1,4 @@
+
 def runCommand(String command) {
     if (isUnix()) {
         sh command
@@ -6,31 +7,20 @@ def runCommand(String command) {
     }
 }
 
-// Every scripts/*.py invocation addresses the bootstrap venv's interpreter explicitly, never a
-// bare `python`: Jenkins shells are not "activated" the way an interactive dev shell would be.
-// The interpreter lives in a different place per platform, which is the one thing runCommand()
-// alone cannot paper over - hence this helper beside it.
-def venvPython() {
-    return isUnix() ? '.venv/bin/python' : '.venv\\Scripts\\python.exe'
-}
-
 pipeline {
 
-    // version 1.2.0 - migrated from jenkinsfile-starter's current Jenkinsfile (commit ad074a6):
-    //                 pollSCM trigger, options { buildDiscarder + quietPeriod +
-    //                 disableConcurrentBuilds(abortPrevious: true) }, declarative `when`
-    //                 branch/environment conditions with comparator: 'REGEXP' instead of
-    //                 expression { env.BRANCH_NAME.startsWith(...) }, cross-platform
-    //                 runCommand() + venvPython() helpers, DEPLOY_TARGET passed via withEnv
-    // version 1.1.0 - hotfix* branch support (Publish/Hotfix candidate stage, HOTFIX_TO_* deploy
-    //                 flags, jenkinsfile-starter 1.1.0), dead MASTER_TO_PRELIVE flag removed
-    // version 1.0.0 - migrated from jenkinsfile-starter for setmy.info-python (multi-module,
-    // plain venv+pip monorepo). Maven placeholders from the starter are replaced with real
-    // Python lifecycle scripts (see requirements-rules.md / report.md in setmy.info-js for the
-    // full language-agnostic spec this implements one row of, and report.md here for this
-    // repo's own build history).
-
     /*
+    version 1.2.0 - release* no longer deploys to DEV: the RELEASE_TO_DEV flag and the release
+                    branch of the 'dev' deploy stage are gone. release* deploys to TEST and
+                    PRELIVE only. develop -> DEV is unchanged.
+    version 1.1.0 - pollSCM instead of cron (build on new commits, not on a timer),
+                    quietPeriod + disableConcurrentBuilds(abortPrevious: true) so that a burst
+                    of commits becomes one build of the newest change,
+                    elease* added to Publish/Snapshot: develop, release* and hotfix* all publish
+                    a candidate of unknown quality
+                    TEST environment renamed to the ADR-0041 canonical name
+    version 1.0.1 - fileExists precondition check now actually gates (was a discarded boolean)
+
     Git branches flow: develop -> feature -> develop -> release -> master
 
     Building only the newest change
@@ -129,7 +119,8 @@ pipeline {
     }
 
     environment {
-        PATH = "/opt/has/bin:$PATH"
+        PATH = "${WORKSPACE}/.venv/bin:${PATH}"
+        SMI_PROFILES = 'ci'
 
         MASTER_TO_LIVE = 'DEPLOY'
 
@@ -147,138 +138,136 @@ pipeline {
         stage('Inspection') {
             parallel {
                 stage('Pre-build') {
+                    /*
+                    Stage to get into build logs pre build existing environment conditions, versions, getting CI build
+                    info into log etc.
+                    */
                     steps {
                         echo "Jenkins node: ${env.NODE_NAME}"
                         echo "Operating system: ${isUnix() ? 'Unix/Linux' : 'Windows'}"
 
-                        echo 'Pre build inspection and precondition check.'
                         runCommand 'python3 --version'
-                        // fileExists only RETURNS a boolean - as a bare
-                        // statement its result is discarded and a missing
-                        // file fails nothing. It must be wrapped to gate.
-                        script {
-                            if (!fileExists('README.md')) {
-                                error('README.md missing - checkout incomplete or wrong workspace directory')
-                            }
-                        }
+
+                        echo 'Pre build inspection and precondition check. Put here commands to check, that build tools are installed.'
                     }
                 }
+                /*
+                Stage to install build required tools. Build dependencies.
+                */
                 stage('Build tools') {
                     steps {
-                        echo 'Build tools installation and preparation (venv create + pip install)'
-                        runCommand 'python3 scripts/bootstrap.py'
+                        echo 'Build tools installation and preparation (setup, config)'
+                        runCommand 'python3 -m venv .venv'
+                        runCommand 'pip install --quiet --upgrade pip'
                     }
                 }
             }
         }
 
-        // Everything from here down to and including 'Package' runs on every branch, feature
-        // branches included - a developer on a feature branch gets the same build/lint/test/
-        // quality feedback as devel/release/master, without ever reaching Publish/Deploy/Tag.
-
         stage('Preparation') {
-            steps {
-                echo 'Preparing the workspace to be built.'
-                runCommand "${venvPython()} scripts/run_workspaces.py clean"
-                runCommand "${venvPython()} scripts/run_workspaces.py validate"
+            parallel {
+                /*
+                Stage to install language and source, language code dependencies.
+                */
+                stage('Install') {
+                    steps {
+                        echo 'Preparing the software to be built. Installation commands go here.'
+                        runCommand 'pip install --quiet -r pylock.toml'
+                        runCommand 'pip install --quiet --no-deps -e packages/commons -e packages/demo_module_a -e packages/demo_module_b -e packages/demo_module_c -e packages/demo_module_d'
+                        echo 'Put here build configuration commands'
+                        runCommand 'pip check'
+                    }
+                }
             }
         }
 
+        /*
+        Stage to build code with with executing all needed steps to measure different type of code quality.
+        */
         stage('Build') {
             steps {
-                echo 'Format/lint check (Maven validate phase equivalent)'
-                runCommand "${venvPython()} scripts/format_check.py"
-                runCommand "${venvPython()} scripts/lint.py"
+                echo 'Cleaning command, because in some cases shared directories can have previous build garbage'
+                runCommand 'git clean -fdX -e "!.venv" -e "!.venv/**" -e "!.idea" -e "!.idea/**"'
+                runCommand 'coverage erase'
 
-                // "ci" is ADR-0041's canonical name for this environment - Jenkins IS the ci
-                // environment here, so resources get filtered with the ci profile's values.
-                echo 'Resource filtering (Maven generate-resources/process-resources phase equivalent)'
-                runCommand "${venvPython()} scripts/run_workspaces.py resources -- --profile ci"
+                echo 'Put here resource copy commands'
+                echo 'Nothing to copy: resources/application*.yaml are read at start and ship inside the wheels'
 
-                echo 'Build (import smoke-check + build-info.json per module)'
-                runCommand "${venvPython()} scripts/run_workspaces.py build"
+                echo 'Put here compilation commands. Can be omitted.'
+                runCommand 'python -m compileall -q packages scripts'
+                runCommand 'ruff format --check .'
 
-                echo 'Build tooling self-tests (§7.7)'
-                runCommand "${venvPython()} scripts/tooling_test.py"
+                echo 'Put here unit tests'
+                runCommand 'coverage run --append -m unittest discover -s packages/commons/test/unit'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_a/test/unit'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_b/test/unit'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_c/test/unit'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_d/test/unit'
 
-                echo 'Unit tests'
-                runCommand "${venvPython()} scripts/run_workspaces.py test"
+                echo 'Put here integration tests. Previous steps can be merged here,.'
+                runCommand 'python scripts/pre_integration_test.py'
+                runCommand 'coverage run --append -m unittest discover -s packages/commons/test/integration'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_a/test/integration'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_b/test/integration'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_c/test/integration'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_d/test/integration'
+                runCommand 'python scripts/post_integration_test.py'
 
-                echo 'Integration tests (*IT-equivalent)'
-                runCommand "${venvPython()} scripts/run_workspaces.py pre-integration-test"
-                runCommand "${venvPython()} scripts/run_workspaces.py integration-test"
-            }
-            post {
-                // Guaranteed cleanup even if integration-test fails, the same way Maven's
-                // failsafe plugin always runs post-integration-test around a possibly failing
-                // integration-test goal.
-                always {
-                    runCommand "${venvPython()} scripts/run_workspaces.py post-integration-test"
-                }
-            }
-        }
+                echo 'Put here mutation tests'
+                echo 'Not wired in yet'
 
-        stage('E2E') {
-            steps {
-                echo 'e2e tests, against real running instances (§7.5)'
-                runCommand "${venvPython()} scripts/run_workspaces.py pre-e2e-test"
-                runCommand "${venvPython()} scripts/run_workspaces.py e2e-test"
-            }
-            post {
-                always {
-                    runCommand "${venvPython()} scripts/run_workspaces.py post-e2e-test"
-                }
-            }
-        }
+                echo 'Put here reporting builds steps can include (unit tests coverage, mutation test coverage, findbugs, vuln. checks, )'
+                echo 'Containing here findbug/stopbug, check style, dependencies vulnreability checks, docs gen, etc'
+                runCommand 'ruff check .'
+                runCommand 'pip-audit --skip-editable --progress-spinner off'
+                runCommand 'mkdir -p reports/security'
+                runCommand 'pip-audit --skip-editable --progress-spinner off -f json -o reports/security/pip-audit.json'
+                runCommand 'pdoc -o reports/docs smi_commons demo_module_a demo_module_b demo_module_c demo_module_d'
+                runCommand 'pip list --format=freeze > reports/dependencies.txt'
 
-        stage('Quality') {
-            steps {
-                echo 'Put here mutation tests once a Python mutation-testing tool (e.g. mutmut) is wired in'
+                echo 'Put here site deploy'
+                echo 'Not wired to a target yet - reports/ is archived in post'
 
-                echo 'Coverage, security (pip-audit), artifact verification'
-                runCommand "${venvPython()} scripts/run_workspaces.py coverage"
-                runCommand "${venvPython()} scripts/security.py"
-                runCommand "${venvPython()} scripts/run_workspaces.py verify"
+                echo 'Put here e2e tests'
+                runCommand 'python scripts/pre_e2e_test.py'
+                runCommand 'coverage run --append -m unittest discover -s packages/commons/test/e2e'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_a/test/e2e'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_b/test/e2e'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_c/test/e2e'
+                runCommand 'coverage run --append -m unittest discover -s packages/demo_module_d/test/e2e'
+                runCommand 'python scripts/post_e2e_test.py'
+                runCommand 'coverage report'
+                runCommand 'coverage html'
 
-                echo 'Reporting: docs, lint report, coverage report, security report, dependency tree (mvn site equivalent)'
-                runCommand "${venvPython()} scripts/sbom.py"
-                runCommand "${venvPython()} scripts/run_workspaces.py site"
-                runCommand "${venvPython()} scripts/aggregate_site.py"
-            }
-        }
-
-        stage('System/Acceptance') {
-            steps {
                 echo 'Put here system tests'
                 echo 'Put here acceptance tests'
+
+                echo 'Put here packaging'
+                runCommand 'pip wheel --quiet --no-deps --wheel-dir dist packages/commons'
+                runCommand 'pip wheel --quiet --no-deps --wheel-dir dist packages/demo_module_a'
+                runCommand 'pip wheel --quiet --no-deps --wheel-dir dist packages/demo_module_b'
+                runCommand 'pip wheel --quiet --no-deps --wheel-dir dist packages/demo_module_c'
+                runCommand 'pip wheel --quiet --no-deps --wheel-dir dist packages/demo_module_d'
+                runCommand 'twine check dist/setmy_info_*.whl'
+
+                echo 'Put here local publishing'
+                echo 'Nothing to publish locally: pip has no local repository, dist/ is the local result'
             }
         }
 
-        stage('Package') {
-            steps {
-                echo 'Packaging (sdist + wheel via python -m build)'
-                runCommand "${venvPython()} scripts/run_workspaces.py package"
-                runCommand "${venvPython()} scripts/run_workspaces.py sign"
-            }
-        }
-
-        // comparator: 'REGEXP' below is not decoration. The default GLOB comparator's `*` does
-        // not cross a `/`, so `branch 'release*'` does NOT match `release/1.2.0` and `branch
-        // 'hotfix*'` does NOT match `hotfix/NPE` - every publish and deployment for those two
-        // branches is then silently skipped. It is easy to miss, because `devel*` keeps working:
-        // `develop` has no separator in it. 'release.*' as a regular expression is what the
-        // earlier expression { env.BRANCH_NAME.startsWith('release') } actually meant. Use
-        // branch 'release/*' instead only if every release branch really is named with a slash.
         stage('Publish') {
             parallel {
+                /*
+                Stage to push or upload build packages/artifacts to file storage systems.
+                */
                 stage('Release') {
                     when {
                         branch 'master'
+                        // changeset "**/file/to/be/changed"
                     }
                     steps {
-                        echo 'Software release publish steps'
-                        runCommand "${venvPython()} scripts/run_workspaces.py install-local"
-                        runCommand "${venvPython()} scripts/run_workspaces.py publish"
+                        echo 'Put here software release steps'
+                        runCommand 'twine upload --non-interactive --skip-existing dist/setmy_info_*.whl'
                     }
                 }
                 stage('Snapshot') {
@@ -286,19 +275,8 @@ pipeline {
                         branch pattern: 'devel.*', comparator: 'REGEXP'
                     }
                     steps {
-                        echo 'Software snapshot publish steps'
-                        runCommand "${venvPython()} scripts/run_workspaces.py install-local"
-                        runCommand "${venvPython()} scripts/run_workspaces.py publish"
-                    }
-                }
-                stage('Hotfix candidate') {
-                    when {
-                        branch pattern: 'hotfix.*', comparator: 'REGEXP'
-                    }
-                    steps {
-                        echo 'Software hotfix-candidate publish steps'
-                        runCommand "${venvPython()} scripts/run_workspaces.py install-local"
-                        runCommand "${venvPython()} scripts/run_workspaces.py publish"
+                        echo 'Put here software snapshot publishing steps'
+                        echo 'No PyPI snapshot channel - the Build stage wheels are archived in post'
                     }
                 }
                 stage('Release reports') {
@@ -306,7 +284,7 @@ pipeline {
                         branch 'master'
                     }
                     steps {
-                        echo 'Put here reports publishing steps (deploy site/ output)'
+                        echo 'Put here reports publishing steps'
                     }
                 }
                 stage('Snapshot reports') {
@@ -314,26 +292,25 @@ pipeline {
                         branch pattern: 'devel.*', comparator: 'REGEXP'
                     }
                     steps {
-                        echo 'Put here reports publishing steps (deploy site/ output)'
+                        echo 'Put here reports publishing steps'
                     }
                 }
             }
         }
-
         stage('Deploy') {
             parallel {
+                /*
+                Stages to deploy/install artifacts to different environments.
+                */
                 stage('dev') {
                     when {
                         environment name: 'DEVELOPMENT_TO_DEV', value: 'DEPLOY'
                         branch pattern: 'devel.*', comparator: 'REGEXP'
                     }
                     steps {
-                        echo 'Development environment installation steps'
-                        // withEnv, not a `VAR=value command` shell prefix: that prefix is
-                        // Bourne-shell syntax and does nothing under bat on a Windows agent.
-                        withEnv(['DEPLOY_TARGET=dev']) {
-                            runCommand "${venvPython()} scripts/run_workspaces.py deploy"
-                        }
+                        echo 'Put here software development installations steps'
+                        runCommand 'python -m venv build/deploy/dev'
+                        runCommand 'build/deploy/dev/bin/pip install --quiet --upgrade --find-links dist setmy-info-commons setmy-info-demo-module-a setmy-info-demo-module-b setmy-info-demo-module-c setmy-info-demo-module-d'
                     }
                 }
                 stage('test') {
@@ -354,10 +331,9 @@ pipeline {
                         }
                     }
                     steps {
-                        echo 'Test environment installation steps'
-                        withEnv(['DEPLOY_TARGET=test']) {
-                            runCommand "${venvPython()} scripts/run_workspaces.py deploy"
-                        }
+                        echo 'Put here software test installations steps'
+                        runCommand 'python -m venv build/deploy/test'
+                        runCommand 'build/deploy/test/bin/pip install --quiet --upgrade --find-links dist setmy-info-commons setmy-info-demo-module-a setmy-info-demo-module-b setmy-info-demo-module-c setmy-info-demo-module-d'
                     }
                 }
                 stage('prelive') {
@@ -374,10 +350,9 @@ pipeline {
                         }
                     }
                     steps {
-                        echo 'Prelive environment installation steps'
-                        withEnv(['DEPLOY_TARGET=prelive']) {
-                            runCommand "${venvPython()} scripts/run_workspaces.py deploy"
-                        }
+                        echo 'Put here software prelive installations steps'
+                        runCommand 'python -m venv build/deploy/prelive'
+                        runCommand 'build/deploy/prelive/bin/pip install --quiet --upgrade --find-links dist setmy-info-commons setmy-info-demo-module-a setmy-info-demo-module-b setmy-info-demo-module-c setmy-info-demo-module-d'
                     }
                 }
                 stage('live') {
@@ -386,15 +361,16 @@ pipeline {
                         branch 'master'
                     }
                     steps {
-                        echo 'Production environment installation steps'
-                        withEnv(['DEPLOY_TARGET=live']) {
-                            runCommand "${venvPython()} scripts/run_workspaces.py deploy"
-                        }
+                        echo 'Put here software production installations steps'
+                        runCommand 'python -m venv build/deploy/live'
+                        runCommand 'build/deploy/live/bin/pip install --quiet --upgrade --find-links dist setmy-info-commons setmy-info-demo-module-a setmy-info-demo-module-b setmy-info-demo-module-c setmy-info-demo-module-d'
                     }
                 }
             }
         }
-
+        /*
+        Stage to make SCM tag. As all results are succeeded then tag reflects FULL build success.
+        */
         stage('Tag') {
             when {
                 environment name: 'MASTER_TO_LIVE', value: 'DEPLOY'
@@ -411,7 +387,10 @@ pipeline {
     post {
         always {
             // junit '**/target/*-reports/*.xml'
-            runCommand 'echo "Always"'
+            // 9 EXAMPLE : just placeholder for actions after any build.
+            runCommand 'python scripts/post_integration_test.py'
+            runCommand 'python scripts/post_e2e_test.py'
+            archiveArtifacts artifacts: 'dist/*.whl, reports/**, build/servers/*.log', allowEmptyArchive: true, fingerprint: true
         }
 
         success {

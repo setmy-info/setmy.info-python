@@ -1,39 +1,60 @@
+# The repository root is not a package: this file carries the dependency groups (PEP 735)
+# that pylock.toml (PEP 751) is locked from, and the tool configuration. The packages are
+# the packages/* members, each with its own pyproject.toml.
+#
+#     pip lock --group dev            # re-lock after changing a group or a package's dependencies
+#     pip install -r pylock.toml      # the locked third-party set, hashes verified
+#     pip install --no-deps -e packages/commons -e packages/demo_module_a ...
+#
+# The lock cannot carry this repo's own packages (pip refuses editable entries in a hashed
+# lock), so they are installed editable on top, --no-deps because the lock already holds
+# everything they need. pip's lock is resolved for the platform it runs on; a second
+# platform gets its own pylock.<name>.toml.
+
+[dependency-groups]
+# Runtime dependencies of the packages/* members, pinned once for the whole repository -
+# the Maven dependencyManagement/BOM role. Each package declares only a floor
+# (packages/commons: PyYAML>=6.0); the version that is actually installed, locked and
+# shipped is this one. Adding a dependency to a package means adding its pin here.
+runtime = [
+    "PyYAML==6.0.3",
+]
+# One pinned tool per job: formatter + linter, test coverage, API docs as HTML, dependency
+# vulnerability check, PyPI upload. Tests run with the standard library's unittest.
+dev = [
+    { include-group = "runtime" },
+    "ruff==0.16.5",
+    "coverage==7.16.0",
+    "pdoc==16.0.0",
+    "pip-audit==2.10.0",
+    "twine==7.0.0",
+]
+
 [tool.ruff]
 line-length = 100
-target-version = "py312"
-extend-exclude = ["**/dist", "**/site", "**/.venv", "**/*.egg-info"]
+target-version = "py314"
+extend-exclude = [".venv", "build", "dist", "reports"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "S"]
-# S603 (subprocess call: check for execution of untrusted input) fires on
-# every subprocess.run() call site regardless of whether the arguments are
-# hardcoded literals or attacker-controlled - and every scripts/*.py file
-# in this repo IS an orchestration script whose whole job is to shell out
-# to venv binaries (pip, pytest, ruff, mypy, coverage, twine, ...) with
-# literal argument lists, never unsanitized input. Counted: 44 occurrences,
-# reviewed, all false positives - same reasoning and same "disable the
-# specific noisy rule, not the whole tool" choice (§12.2) as the JS side's
-# `detect-non-literal-fs-filename` (~80 occurrences there, also all
-# legitimate path.join() usage).
-ignore = ["S603"]
-# S101 (assert) is expected and fine in test files - pytest's whole
-# assertion mechanism is `assert`, this isn't the "assert used for
-# security control" case S101 exists to catch. S310 (audit URL open for
-# permitted schemes) fires on urllib.request.urlopen() in the e2e
-# "real running instance" tests (§7.5) - every URL there is a hardcoded
-# http://127.0.0.1:<port> literal against a server this same test suite
-# started, not attacker-controlled input.
-per-file-ignores = { "**/test/**" = ["S101", "S310"] }
-
-[tool.mypy]
-python_version = "3.12"
-strict = true
-
-[tool.pytest.ini_options]
-pythonpath = ["scripts"]
+# S603/S607 fire on every subprocess call whatever its arguments are. scripts/servers.py
+# and the e2e tests start this repo's own modules with sys.executable and literal argument
+# lists; S310 is urlopen() against the hardcoded loopback URL of an instance those same
+# tests started.
+per-file-ignores = { "scripts/*" = ["S603"], "**/test/**" = ["S310", "S603", "S607"] }
 
 [tool.coverage.run]
 branch = true
+relative_files = true
+source = ["packages"]
+# __main__.py and server.py run in the instances the e2e tier requests against - separate
+# processes, outside the measured test process.
+omit = ["*/test/*", "*/__main__.py", "*/server.py"]
 
 [tool.coverage.report]
+fail_under = 90
 show_missing = true
+skip_empty = true
+
+[tool.coverage.html]
+directory = "reports/coverage"

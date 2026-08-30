@@ -1,0 +1,9 @@
+application:
+  name: demo_module_b
+smi:
+  server:
+    port: 48011
+  log:
+    level: debug
+  api:
+    baseUrl: http://localhost:8000

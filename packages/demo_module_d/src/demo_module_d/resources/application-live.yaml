@@ -1,0 +1,5 @@
+smi:
+  log:
+    level: warning
+  api:
+    baseUrl: https://api.setmy.info

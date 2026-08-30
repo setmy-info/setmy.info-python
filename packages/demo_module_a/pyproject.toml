@@ -1,20 +1,21 @@
 [build-system]
-requires = ["hatchling==1.32.0"]
-build-backend = "hatchling.build"
+requires = ["setuptools==84.0.0"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "setmy-info-demo-module-a"
 version = "1.0.0"
-description = "Module A workspace package"
+description = "Module A - base module of the dependency demo"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Imre Tabur", email = "imre.tabur@mail.ee" }]
-requires-python = ">=3.12"
-dependencies = []
+requires-python = ">=3.14"
+dependencies = ["setmy-info-commons"]
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/demo_module_a"]
+[tool.setuptools.packages.find]
+where = ["src"]
 
-[tool.server]
-port = 48001
-directory = "web"
+# The configuration files and the web page ship inside the wheel: an installed module is
+# a complete running instance (python -m demo_module_a), not only importable code.
+[tool.setuptools.package-data]
+demo_module_a = ["resources/*.yaml", "web/*.html"]

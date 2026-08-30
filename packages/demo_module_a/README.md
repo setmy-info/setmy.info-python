@@ -1,26 +1,14 @@
 # `setmy-info-demo-module-a`
 
-Workspace module `a` is a base module in the monorepo lifecycle demo - no local dependencies.
-
-### Module commands (run from this directory, venv already on PATH)
+Module A - base module of the dependency demo, no local dependencies. Import name `demo_module_a`.
 
 ```sh
-python ../../scripts/validate.py
-python ../../scripts/build.py
-pytest test/unit
-python ../../scripts/package.py
-DEPLOY_TARGET=dev python ../../scripts/deploy.py
+python -m demo_module_a                              # http://127.0.0.1:48001/ under the local profile
+python -m demo_module_a --smi-profiles ci --smi-server-port 9000
+SMI_LOG_LEVEL=warning python -m demo_module_a
 ```
 
-### Static web example
-
-`python ../../scripts/http_server.py start --port 48001 --directory web` starts the shared server
-(port/directory also declared in this module's `pyproject.toml` under `[tool.server]`). Open
-`http://127.0.0.1:48001/` to serve `web/index.html`. Stop it with
-`python ../../scripts/http_server.py stop --port 48001`.
-
-### Test lifecycle hooks
-
-`pre-integration-test`/`post-integration-test`/`pre-e2e-test`/`post-e2e-test` auto-load
-package-local hook files when present: `pre_it.py`, `post_it.py`, `pre_e2e.py`, `post_e2e.py`.
-Module `a` starts the shared HTTP server before integration/e2e tests and stops it afterwards.
+Configuration lives in `src/demo_module_a/resources/application*.yaml` and is read through
+`smi_commons` (`demo_module_a.config()`); the `web/` page is served by the module's own endpoint.
+Tests: `test/unit` (in-process), `test/integration` (public API, configuration files, environment),
+`test/e2e` (a real request against the running instance `scripts/pre_e2e_test.py` brings up).

@@ -1,19 +1,14 @@
 # `setmy-info-demo-module-b`
 
-Workspace module `b` is the **typed worked example** (§9): full type hints, `mypy --strict`
-enforced during `validate` because this module (and only this module) has its own `[tool.mypy]`
-table in `pyproject.toml`. No local dependencies.
-
-### Module commands (run from this directory, venv already on PATH)
+Module B - base module of the dependency demo, no local dependencies. Import name `demo_module_b`.
 
 ```sh
-python ../../scripts/validate.py     # runs mypy --strict, since [tool.mypy] is present
-python ../../scripts/build.py
-pytest test/unit
-python ../../scripts/package.py
+python -m demo_module_b                              # http://127.0.0.1:48011/ under the local profile
+python -m demo_module_b --smi-profiles ci --smi-server-port 9000
+SMI_LOG_LEVEL=warning python -m demo_module_b
 ```
 
-### Static web example / test lifecycle hooks
-
-Same shape as module `a`, on port `48011` instead of `48001` - see `pre_it.py`/`post_it.py`/
-`pre_e2e.py`/`post_e2e.py`.
+Configuration lives in `src/demo_module_b/resources/application*.yaml` and is read through
+`smi_commons` (`demo_module_b.config()`); the `web/` page is served by the module's own endpoint.
+Tests: `test/unit` (in-process), `test/integration` (public API, configuration files, environment),
+`test/e2e` (a real request against the running instance `scripts/pre_e2e_test.py` brings up).

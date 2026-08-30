@@ -1,8 +1,14 @@
 # `setmy-info-demo-module-d`
 
-Depends on `setmy-info-demo-module-c`, the deepest node in the demo dependency graph
-(`a`,`b` -> `c` -> `d`) - proves `bootstrap.py`'s topological editable-install order and
-`run_workspaces.py`'s topological phase fan-out both handle a 2-level-deep chain, not just direct
-dependencies.
+Module D - depends on module c, the deepest node of the demo graph. Import name `demo_module_d`.
 
-Same module-command shape as `a`/`b`/`c`, on port `48031`.
+```sh
+python -m demo_module_d                              # http://127.0.0.1:48031/ under the local profile
+python -m demo_module_d --smi-profiles ci --smi-server-port 9000
+SMI_LOG_LEVEL=warning python -m demo_module_d
+```
+
+Configuration lives in `src/demo_module_d/resources/application*.yaml` and is read through
+`smi_commons` (`demo_module_d.config()`); the `web/` page is served by the module's own endpoint.
+Tests: `test/unit` (in-process), `test/integration` (public API, configuration files, environment),
+`test/e2e` (a real request against the running instance `scripts/pre_e2e_test.py` brings up).

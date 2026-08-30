@@ -1,10 +1,16 @@
 #!/usr/bin/env python
-"""Post-integration-test phase (§2 row 11, "always(), never skipped" -
-§7.4). MUST run even if integration-test failed - the Jenkinsfile/
-the Jenkinsfile wires this into an always() block, not conditioned on
-integration-test's own exit code."""
+"""Post step of the integration tier: cleanup after the tier. Runs after a failed tier too
+(the Jenkinsfile's post section calls it again), so every step here must be idempotent.
 
-from workspace_hook import run_workspace_hook
+    python scripts/post_integration_test.py
+"""
+
+import servers
+
+
+def main() -> None:
+    servers.stop_all()
+
 
 if __name__ == "__main__":
-    run_workspace_hook("post_it.py", "Cleaning up integration test stage")
+    main()

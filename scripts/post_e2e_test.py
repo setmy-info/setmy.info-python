@@ -1,7 +1,16 @@
 #!/usr/bin/env python
-"""Post-e2e-test phase (§2 row 12, "always(), never skipped" - §7.4)."""
+"""Post step of the e2e tier: cleanup after the tier. Runs after a failed tier too (the
+Jenkinsfile's post section calls it again), so every step here must be idempotent.
 
-from workspace_hook import run_workspace_hook
+    python scripts/post_e2e_test.py
+"""
+
+import servers
+
+
+def main() -> None:
+    servers.stop_all()
+
 
 if __name__ == "__main__":
-    run_workspace_hook("post_e2e.py", "Cleaning up e2e test stage")
+    main()

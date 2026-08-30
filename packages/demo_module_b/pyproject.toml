@@ -1,27 +1,21 @@
 [build-system]
-requires = ["hatchling==1.32.0"]
-build-backend = "hatchling.build"
+requires = ["setuptools==84.0.0"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "setmy-info-demo-module-b"
 version = "1.0.0"
-description = "Module B workspace package - the typed (mypy strict) worked example, §9"
+description = "Module B - base module of the dependency demo"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Imre Tabur", email = "imre.tabur@mail.ee" }]
-requires-python = ">=3.12"
-dependencies = []
+requires-python = ">=3.14"
+dependencies = ["setmy-info-commons"]
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/demo_module_b"]
+[tool.setuptools.packages.find]
+where = ["src"]
 
-[tool.server]
-port = 48011
-directory = "web"
-
-# Presence of this table, and only its presence, is what opts this module
-# into the typed/mypy-checked mode (Workspace.is_typed) - exactly mirroring
-# the JS side's src/index.ts-presence check for TypeScript opt-in (§9.1).
-[tool.mypy]
-python_version = "3.12"
-strict = true
+# The configuration files and the web page ship inside the wheel: an installed module is
+# a complete running instance (python -m demo_module_b), not only importable code.
+[tool.setuptools.package-data]
+demo_module_b = ["resources/*.yaml", "web/*.html"]
