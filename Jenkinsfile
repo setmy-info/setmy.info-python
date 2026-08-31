@@ -388,8 +388,6 @@ pipeline {
         always {
             // junit '**/target/*-reports/*.xml'
             // 9 EXAMPLE : just placeholder for actions after any build.
-            runCommand 'python scripts/post_integration_test.py'
-            runCommand 'python scripts/post_e2e_test.py'
             archiveArtifacts artifacts: 'dist/*.whl, reports/**, build/servers/*.log', allowEmptyArchive: true, fingerprint: true
         }
 
