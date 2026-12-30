@@ -8,6 +8,8 @@ __pycache__/
 # Packaging (`pip wheel`, `pip install -e`)
 dist/
 build/
+# The build scripts of this repository are sources.
+!src/main/sh/build/
 *.egg-info/
 
 # Tool output: coverage data and HTML, API docs, vulnerability report, dependency list

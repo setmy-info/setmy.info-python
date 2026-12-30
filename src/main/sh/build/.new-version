@@ -1,0 +1,14 @@
+# All packages have one version. It is read from packages/commons, the one every other package
+# depends on, and written to all of them.
+
+doVersionRead() {
+    sed -n 's/^version = "\(.*\)"$/\1/p' packages/commons/pyproject.toml
+}
+
+doVersionChange() {
+    NEW_VERSION="$1"
+
+    for PROJECT in packages/*/pyproject.toml; do
+        projectEditFile "${PROJECT}" sed -e "s/^version = \".*\"$/version = \"${NEW_VERSION}\"/"
+    done
+}

@@ -3,7 +3,7 @@
 Monorepo for Python modules, libraries, applications and API-s.
 
 A plain **Python 3.14+ / `venv` / `pip`** multi-package repository: every package under `packages/`
-is independently versioned, independently publishable to PyPI and independently runnable. There
+is independently publishable to PyPI and independently runnable; all have one version. There
 is no build system on top of Python's own - the commands below are the ones any Python developer
 already knows, and the tooling is one pinned tool per job (`pyproject.toml` dependency groups,
 locked into `pylock.toml`). Tests use the standard library's `unittest`.
@@ -72,12 +72,12 @@ made on (Linux, CPython 3.14 wheels) - another platform gets its own `pylock.<na
 Module names, function names and argument order are kept one-to-one with `python-commons`
 (`smi_python_commons.config.application`) and the Elixir row (`SetmyInfo.Commons.Config.*`):
 
-| `smi_commons`            | python-commons / Elixir                                   |
-|--------------------------|-----------------------------------------------------------|
-| `smi_commons.config`     | `config.application` / `Config.Application`               |
-| `smi_commons.constants`  | `config.constants` / `Config.Constants`                   |
-| `smi_commons.overrides`  | *(python-commons has none)* / `Config.Overrides`          |
-| `smi_commons.strings`    | `string.operations` / `String.Operations`                 |
+| `smi_commons`           | python-commons / Elixir                          |
+|-------------------------|--------------------------------------------------|
+| `smi_commons.config`    | `config.application` / `Config.Application`      |
+| `smi_commons.constants` | `config.constants` / `Config.Constants`          |
+| `smi_commons.overrides` | *(python-commons has none)* / `Config.Overrides` |
+| `smi_commons.strings`   | `string.operations` / `String.Operations`        |
 
 ### Overload order
 
@@ -136,8 +136,8 @@ python scripts/post_e2e_test.py                                       # post ste
 
 `scripts/pre_integration_test.py` / `pre_e2e_test.py` and their `post_*` counterparts are the
 places to add whatever a tier needs before and after it; today they call `scripts/servers.py`'s
-`start_all()` / `stop_all()`, which reads each module's port the way the module itself does
-(`<module>.config()`), stops whatever an aborted run left behind, starts each instance (pid and
+`start_all()` / `stop_all()`, which reads each module's port the way the module itself does (`<module>.config()`), stops
+whatever an aborted run left behind, starts each instance (pid and
 log under `build/servers/`) and waits until every port answers. What the e2e tier exercises is therefore the
 running program - what gets deployed - not code hosted inside the test runner. `SMI_PROFILES=ci`
 in the environment makes both the instances and the tests use the `ci` profile, which is what CI
@@ -145,18 +145,29 @@ does.
 
 ## Quality and reports
 
-| Command | Tool | What |
-|---|---|---|
-| `ruff format --check .` | ruff | formatting (gate) |
-| `ruff check .` | ruff | lint, imports, modernisation, security patterns (`S` rules; gate) |
-| `python -m compileall -q packages scripts` | stdlib | every file byte-compiles (gate) |
-| `coverage run --append -m unittest discover -s ...` | coverage | run a tier under coverage; tiers accumulate into one `.coverage` |
-| `coverage report` / `coverage html` | coverage | **test coverage** over all three tiers, fails below 90 % (`pyproject.toml`); HTML in `reports/coverage/` |
-| `pip-audit --skip-editable` | pip-audit | **dependency vulnerability check** against the PyPI advisory database (gate) - the OWASP dependency-check of this row; `--skip-editable` skips only this repo's own unpublished packages. JSON report with `-f json -o reports/security/pip-audit.json` |
-| `pdoc -o reports/docs smi_commons demo_module_a ...` | pdoc | **API documentation** as HTML, from the docstrings, `reports/docs/` |
-| `pip list --format=freeze` | pip | the resolved dependency list, `reports/dependencies.txt` |
+| Command                                              | Tool      | What                                                                                                                                                                                                                                                    |
+|------------------------------------------------------|-----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ruff format --check .`                              | ruff      | formatting (gate)                                                                                                                                                                                                                                       |
+| `ruff check .`                                       | ruff      | lint, imports, modernisation, security patterns (`S` rules; gate)                                                                                                                                                                                       |
+| `python -m compileall -q packages scripts`           | stdlib    | every file byte-compiles (gate)                                                                                                                                                                                                                         |
+| `coverage run --append -m unittest discover -s ...`  | coverage  | run a tier under coverage; tiers accumulate into one `.coverage`                                                                                                                                                                                        |
+| `coverage report` / `coverage html`                  | coverage  | **test coverage** over all three tiers, fails below 90 % (`pyproject.toml`); HTML in `reports/coverage/`                                                                                                                                                |
+| `pip-audit --skip-editable`                          | pip-audit | **dependency vulnerability check** against the PyPI advisory database (gate) - the OWASP dependency-check of this row; `--skip-editable` skips only this repo's own unpublished packages. JSON report with `-f json -o reports/security/pip-audit.json` |
+| `pdoc -o reports/docs smi_commons demo_module_a ...` | pdoc      | **API documentation** as HTML, from the docstrings, `reports/docs/`                                                                                                                                                                                     |
+| `pip list --format=freeze`                           | pip       | the resolved dependency list, `reports/dependencies.txt`                                                                                                                                                                                                |
 
 Everything under `reports/` is archived by CI. Nothing here modifies files.
+
+## Version
+
+```sh
+smi-current-version                   # the version now
+git next-version minor                # or major, patch: a git flow feature branch, committed and pushed
+smi-new-version 1.1.0                 # only the files
+```
+
+The commands are from `setmy-info-scripts` and need `git flow init` once for the `git` one. The files are in
+`src/main/sh/build/.new-version`: the `pyproject.toml` of every package.
 
 ## Packaging, publishing, deploying - one wheel per package
 
